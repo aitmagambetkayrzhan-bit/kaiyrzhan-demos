@@ -1,0 +1,50 @@
+name: Publish 15 demos to GitHub Pages
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['kaiyrzhan-pages-build.zip', '.github/workflows/publish-demos.yml']
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - name: Check and extract the public gallery
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          out = Path('_site')
+          with ZipFile('kaiyrzhan-pages-build.zip') as source:
+              assert source.testzip() is None
+              entries = source.infolist()
+              assert len(entries) < 700 and sum(x.file_size for x in entries) < 40_000_000
+              for entry in entries:
+                  path = PurePosixPath(entry.filename)
+                  if path.is_absolute() or '..' in path.parts or not path.parts:
+                      raise ValueError('Invalid path')
+                  if path.parts[0] not in {'index.html','.nojekyll','assets','demos'}:
+                      raise ValueError('Non-public path')
+                  if not entry.is_dir():
+                      dest = out / path
+                      dest.parent.mkdir(parents=True, exist_ok=True)
+                      dest.write_bytes(source.read(entry))
+          assert (out / 'index.html').is_file()
+          assert len(list((out / 'demos').glob('*/index.html'))) == 15
+          PY
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
